@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-enhance",
-  "version": "0.1.20",
+  "version": "0.1.21",
   "description": "Improve plugin management and batch archive workspace sessions.",
   "type": "module",
   "license": "MIT",

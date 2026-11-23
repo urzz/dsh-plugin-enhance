@@ -185,6 +185,63 @@ test('workspace removal retains failed selected results and isolates the other w
   ui.dispose();
 });
 
+test('archived history is collapsed while selectable sessions and this batch outcomes remain visible', async () => {
+  const ui = harness(); ui.open();
+  const tree = ui.render();
+  const history = tree.find(n => n.type === 'details');
+  assert.equal(history.props.open, undefined);
+  assert.ok(history.children.some(n => n.type === 'summary' && n.children.includes('Already archived (1)')));
+  assert.deepEqual(history.children.find(n => n.type === 'ul').children.map(n => n.props.key), ['old']);
+  assert.deepEqual(tree.find(n => n.type === 'ul').children.map(n => n.props.key), ['a', 'b', 'c']);
+  assert.ok(tree.some(n => n.props.className === 'enhance-archive-workspace' && n.children.includes('Workspace')));
+  assert.ok(tree.some(n => n.children.includes('Available: 3')));
+  ui.select('a');
+  ui.implementation = async id => { ui.list.archivedSessionIds.push(id); };
+  await ui.button(archive).props.onClick();
+  const completed = ui.render();
+  assert.deepEqual(completed.find(n => n.type === 'ul').children.map(n => n.props.key), ['a', 'b', 'c']);
+  assert.ok(completed.find(n => n.type === 'ul').children[0].children.some(n => n.children.includes('Archived')));
+  assert.equal(ui.checkbox('a').props.disabled, true);
+  assert.ok(completed.some(n => n.children.includes('Available: 2')));
+  ui.dispose();
+});
+
+test('select all exposes partial selection and stays outside the scrolling list with footer actions', () => {
+  const ui = harness(); ui.open(); ui.select('a');
+  const allInput = ui.checkbox(all);
+  assert.equal(allInput.props['aria-checked'], 'mixed');
+  const element = {};
+  allInput.props.ref(element);
+  assert.equal(element.indeterminate, true);
+  const dialog = ui.render().find(n => n.type === 'dialog');
+  assert.ok(dialog.children.some(n => n.props.className === 'enhance-archive-toolbar'));
+  const footer = dialog.children.find(n => n.type === 'footer');
+  assert.ok(footer.children.some(n => n.children.includes('Selected: 1')));
+  assert.ok(footer.children.some(n => n.props.className === 'enhance-archive-actions'));
+  ui.select(all);
+  assert.equal(ui.checkbox(all).props['aria-checked'], true);
+  ui.select(all, false);
+  assert.equal(ui.checkbox(all).props['aria-checked'], false);
+  ui.dispose();
+});
+
+test('empty and fully archived workspaces show distinct guidance in both languages', () => {
+  const ui = harness(); ui.open();
+  ui.list.archivedSessionIds.push('a', 'b', 'c');
+  assert.ok(ui.render().some(n => n.children.includes('All sessions in this workspace are archived.')));
+  assert.equal(ui.checkbox(all).props.disabled, true);
+  assert.equal(ui.button(archive).props.disabled, true);
+  ui.language('zh');
+  assert.ok(ui.render().some(n => n.children.includes('此工作区的会话均已归档。')));
+  assert.ok(ui.render().some(n => n.children.includes('已归档 (4)')));
+  ui.list.items[0].sessionIds = [];
+  assert.ok(ui.render().some(n => n.children.includes('此工作区没有会话。')));
+  assert.equal(ui.render().some(n => n.type === 'details'), false);
+  ui.language('en');
+  assert.ok(ui.render().some(n => n.children.includes('No sessions in this workspace.')));
+  ui.dispose();
+});
+
 test('native Cordis disable removes archive resources, stops queued work and reenable mounts once without updater', async () => {
   const ui = harness({ cordis: true });
   const loaderFiber = ui.ctx.plugin(Loader, { baseUrl: new URL('../package.json', import.meta.url).href });
