@@ -90,11 +90,11 @@ test('local Git lookup follows HEAD, branches and tags, while explicit commits s
     const result = await resolve({ source: `github:owner/repo${ref ? `#${ref}` : ''}` });
     assert.equal(result.manifest.version, version);
     assert.equal(result.manifest.name, manifest.name);
-    assert.equal(result.spec, `git+https://github.com/owner/repo${ref ? `#${ref}` : ''}`);
+    assert.equal(result.spec, `git+https://github.com/owner/repo#${version === '1.0.0' ? f.first : f.second}`);
   }
-  await f.commit({ ...manifest, version: '3.0.0' });
+  const third = await f.commit({ ...manifest, version: '3.0.0' });
   const tracked = await resolve({ source: 'owner/repo#main' });
-  assert.equal(tracked.spec, 'git+https://github.com/owner/repo#main');
+  assert.equal(tracked.spec, `git+https://github.com/owner/repo#${third}`);
   assert.equal((await resolve({ source: tracked.spec })).manifest.version, '3.0.0');
   assert.equal((await resolve({ source: `owner/repo#${f.first}` })).manifest.version, '1.0.0');
   const fetches = f.calls.filter(call => call.args.includes('fetch'));
@@ -125,7 +125,7 @@ test('canonical tracking specs retain HTTPS and SSH authentication transports', 
     ['git+https://github.com/owner/repo.git#main', 'git+https://github.com/owner/repo.git'],
     ['git+ssh://git@github.com/owner/repo.git#main', 'git+ssh://git@github.com/owner/repo.git'],
     ['git@github.com:owner/repo.git#main', 'git+ssh://git@github.com/owner/repo.git'],
-  ]) assert.equal((await resolve({ source })).spec, `${expected}#main`);
+  ]) assert.equal((await resolve({ source })).spec, `${expected}#${f.second}`);
   assert.deepEqual(f.calls.filter(call => call.args.includes('fetch')).map(call => call.args.at(-2)), [
     'https://github.com/owner/repo.git', 'ssh://git@github.com/owner/repo.git', 'git@github.com:owner/repo.git',
   ]);
