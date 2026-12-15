@@ -5,7 +5,7 @@ import { parseGithubSource } from './github.js';
 const copy = value => structuredClone(value);
 const identity = bundle => bundle && JSON.stringify([
   bundle.name, bundle.version, bundle.source, bundle.enabled, bundle.installed,
-  bundle.availability, bundle.removable,
+  bundle.availability, bundle.removable, bundle.update,
 ]);
 function manifestCompatible(manifest, runtime) {
   const satisfies = range => typeof range === 'string' && range.trim() !== ''
@@ -16,9 +16,8 @@ function manifestCompatible(manifest, runtime) {
     return ['workspace:^', 'workspace:~', 'workspace:*'].includes(range) || satisfies(range);
   });
 }
-// DSH replaced updatable with update; rc.1 remains in our supported range.
-const nativeRegistry = bundle => bundle?.update === 'registry'
-  || (bundle?.update === undefined && bundle?.updatable === true);
+const nativeRegistry = bundle => bundle?.update === 'registry';
+const nativeUpdate = bundle => ['registry', 'git'].includes(bundle?.update);
 const localSource = source => /^(?:file:|link:|workspace:|\/|~|\.{1,2}\/)/.test(source);
 const needsBuildApproval = result => result.pendingBuilds?.length > 0 || result.packageResult?.kind === 'build-blocked';
 const successful = result => !result.error && !needsBuildApproval(result)
@@ -35,8 +34,8 @@ export function createUpdateState() {
 
 /**
  * Pure, profile-independent update coordinator. Dependencies are current DSH services.
- * Registry bundles use the official listVersions/updateBundle APIs. Only sources
- * outside the native update contract use the extended resolver and install flow.
+ * Registry bundles use listVersions; supplemental discovery resolves market/GitHub
+ * targets. Every mutation uses the official updateBundle safety and restore contract.
  *
  * resolveGithubMetadata({name, source, runtimeVersion}) returns {manifest, spec}
  * for the original GitHub ref; the resolver never runs repository code.
@@ -181,11 +180,26 @@ export function createUpdateEngine({
             item.reason = state.marketErrors.length ? 'market-unavailable' : 'unsupported-source';
             continue;
           }
+          if (!nativeUpdate(bundle)) { item.reason = 'safe-update-unavailable'; continue; }
+          if (bundle.update === 'git' && target.origin !== 'github') {
+            const source = target.spec;
+            if (!parseGithubSource(source)) { item.reason = 'safe-update-unavailable'; continue; }
+            const resolved = await resolveGithubMetadata({ name: bundle.name, source, runtimeVersion });
+            if (resolved.manifest.name !== bundle.name || resolved.manifest.version !== target.version
+              || !resolved.manifest.dsh?.bundle || !manifestCompatible(resolved.manifest, runtimeVersion)
+              || !/#([a-f0-9]{40})$/i.test(resolved.spec)) {
+              item.reason = 'safe-update-unavailable'; continue;
+            }
+            target = { ...target, spec: resolved.spec };
+          }
+          if (bundle.update === 'git' && !/#([a-f0-9]{40})$/i.test(target.spec)) {
+            item.reason = 'safe-update-unavailable'; continue;
+          }
           if (!semver.valid(target.version)) throw new Error('invalid-target-version');
           if (!semver.gt(target.version, bundle.version)) { item.state = 'current'; continue; }
           item.target = target;
           item.state = 'ready';
-          state.plans.set(bundle.name, { expected: identity(bundle), enabled: bundle.enabled, target, removed: false });
+          state.plans.set(bundle.name, { expected: identity(bundle), target });
         } catch (error) {
           item.state = 'check-failed';
           item.reason = error.message;
@@ -205,7 +219,8 @@ export function createUpdateEngine({
     delete item.restoreResult;
     try {
       const outcome = await manager.updateBundle(item.name, plan.target.version, {
-        registry: plan.target.registry, requestId,
+        ...(plan.target.registry === undefined ? {} : { registry: plan.target.registry }),
+        ...(plan.target.spec === undefined ? {} : { spec: plan.target.spec }), requestId,
       });
       item.result = outcome.result;
       item.restoreResult = outcome.restore;
@@ -215,7 +230,8 @@ export function createUpdateEngine({
           item.state = 'failed'; item.reason = 'installed-target-mismatch';
         }
       } else {
-        item.state = outcome.restore && successful(outcome.restore) ? 'restored'
+        item.state = outcome.restore && successful(outcome.restore)
+          && outcome.restore.bundle === item.name && outcome.restore.version === item.currentVersion ? 'restored'
           : needsBuildApproval(outcome.result) ? 'pending-builds' : 'failed';
         item.reason = outcome.result.error?.code ?? outcome.result.application;
       }
@@ -228,7 +244,7 @@ export function createUpdateEngine({
       // Native update requires an installed, eligible, older version. A failed
       // activation may already have saved the target: that needs native review.
       item.retryable = !['succeeded', 'restart-required'].includes(item.state)
-        && nativeRegistry(after) && semver.lt(after.version, plan.target.version);
+        && nativeUpdate(after) && semver.valid(after.version) !== null && semver.lt(after.version, plan.target.version);
     }
   }
 
@@ -247,57 +263,7 @@ export function createUpdateEngine({
     item.reason = null;
     item.retryable = false;
     item.result = null;
-    if (plan.target.origin === 'native') return updateNative(item, plan);
-    try {
-      if (!plan.removed) {
-        item.state = 'removing';
-        const removal = await manager.removeBundle(item.name);
-        item.result = removal;
-        // stop-profile is raised before deselection/removal in DSH without HMR.
-        // That installation path explicitly supports overwriting the dependency.
-        if (removal.error?.code !== 'stop-profile') {
-          if (!successful(removal)) {
-            item.state = needsBuildApproval(removal) ? 'pending-builds' : 'failed';
-            item.reason = removal.error?.code ?? removal.application;
-            item.retryable = true;
-            return;
-          }
-          plan.removed = true;
-        }
-      }
-      item.state = 'installing';
-      const result = await manager.installBundle(plan.target.spec, {
-        enabled: plan.enabled, saveExact: true,
-        ...(plan.target.registry === undefined ? {} : { registry: plan.target.registry }),
-      });
-      item.result = result;
-      if (successful(result)) {
-        item.state = result.application === 'restart-required' ? 'restart-required' : 'succeeded';
-        // Manager can install a different release due to minimumReleaseAge. Do not
-        // report the requested release as installed unless the result confirms it.
-        if (result.bundle !== item.name || result.version !== plan.target.version) {
-          item.state = 'failed'; item.reason = 'installed-target-mismatch'; item.retryable = true;
-        }
-      } else {
-        item.state = needsBuildApproval(result) ? 'pending-builds' : 'failed';
-        item.reason = result.error?.code ?? result.application;
-        item.retryable = true;
-      }
-    } catch (error) {
-      item.state = 'failed'; item.reason = error.message; item.retryable = true;
-    } finally {
-      // A failed install can have saved the dependency before activation failed.
-      // Retry must compare that exact state, not blindly treat it as uninstalled.
-      const after = (await manager.listBundles()).find(bundle => bundle.name === item.name);
-      plan.expected = identity(after);
-      if (after?.installed) plan.removed = false;
-      else if (after === undefined || !after.installed) plan.removed = true;
-      if (item.retryable) item.recovery = {
-        originalVersion: item.currentVersion, enabled: plan.enabled, target: plan.target,
-        installed: after?.installed ?? false,
-      };
-      else delete item.recovery;
-    }
+    return updateNative(item, plan);
   }
 
   function select(names, predicate) {

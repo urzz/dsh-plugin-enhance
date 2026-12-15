@@ -4,9 +4,9 @@
 
 ## 环境与改动范围
 
-- 使用 Node.js 22 或更新版本。DSH 开发与测试基准为 **0.2.2-rc.1**，运行兼容范围为 `>=0.2.2-rc.1 <0.3.0-0`，以 [package.json](package.json) 为准。`engines.dsh` 与 DSH peerDependencies 保持一致的范围；不要将测试基准误写成精确的运行版本限制。扩大范围前核对所用 API；范围声明不代表已经在所有后续版本上测试。
+- 使用 Node.js 22 或更新版本。DSH 开发与测试基准为 **0.3.0-rc.2**，运行兼容范围为 `>=0.3.0-rc.2`，以 [package.json](package.json) 为准。`engines.dsh` 与 DSH peerDependencies 保持一致的范围；不要将测试基准误写成精确的运行版本限制。扩大范围前核对所用 API；范围声明不代表已经在所有后续版本上测试。
 - 本仓库独立管理 Git、依赖、构建和发布，不在父仓库或其他插件中默认执行对应操作。
-- Host 使用 ESM JavaScript。React、Zod 与公开 UI primitives 由 DSH 客户端提供，不打入客户端 bundle；Cordis peer 与官方保持 `~4.1.0`。
+- Host 使用 ESM JavaScript。React、Zod 与公开 UI primitives 由 DSH 客户端提供，不打入客户端 bundle；Cordis peer 与官方保持 `4.2.0`。
 - 界面包含英文和简体中文；新增或调整用户文案时保持两种语言一致。
 
 ## 源码与生成文件
@@ -27,15 +27,15 @@
 ## 实现约束
 
 - Web 页面与 `plugin_enhance` 工具复用同一引擎，更新单位为 bundle，保留原启用状态。
-- 原生路径优先：官方管理器 `update: 'registry'` 的组合包通过 `listVersions` 与 `updateBundle` 检查和更新；兼容开发基准 rc.1 的旧字段 `updatable: true`。`update: 'git'` 不可用于 registry 版本查询，仍按扩展来源规则处理。选择最新兼容正式版，沿用其 registry、认证、代理及兼容性策略；原生查询失败不切换扩展路径。
-- 其余组合包使用扩展路径：市场目标优先，其后为 GitHub；市场查询失败不得静默切换来源。
-- GitHub 元数据查询使用临时 bare 仓库，不执行仓库代码或构建脚本；保留原 ref 以继续跟踪同一分支，支持超时、取消和临时资源清理。
+- 原生路径优先：`update: registry` 使用 `listVersions` 选择最新兼容正式版，`update: git` 通过市场与 GitHub 发现目标。两种路径统一使用 rc.2 `updateBundle`；不做旧字段兼容，原生查询失败不切换扩展路径。
+- 市场目标优先，其后为 GitHub；市场查询失败不得静默切换来源。管理器未声明安全更新能力时拒绝；Git 目标必须固定到完整 commit，同仓库校验与失败恢复交给官方管理器。
+- GitHub 元数据查询使用临时 bare 仓库，不执行仓库代码或构建脚本；按来源 ref 查询并将安装目标固定到完整 commit，已保存的 commit 不自动切换分支，支持超时、取消和临时资源清理。
 - 仅选择版本号更高且兼容当前 DSH 的目标；不自动授予版本豁免、构建脚本权限或重启 DSH。
 - 更新前重新核对来源、版本和启用状态。更新结果必须核对实际安装版本；待授权构建、安装失败、激活失败或版本不符不得报告成功。
 - 原生更新进度订阅 `plugin-manager/update-state` 并按 requestId 关联；目标安装失败后的旧版恢复由官方管理器尝试，分别保留目标结果和恢复结果，恢复成功不能报告更新成功。
-- 扩展路径无 HMR 时仅对官方管理器的 `stop-profile` 卸载结果允许覆盖安装，其他卸载失败不继续安装；原生路径遵循官方管理器结果。
+- 不再自行卸载后安装；无 HMR 时遵循官方管理器的覆盖安装与重启提示。
 - 自身更新排在批次最后，使用官方管理器执行。队列数据挂在生命周期更长的管理器实例上供重载后的新引擎接续；不保存旧服务或查询闭包，不在卸载清理中等待更新批次（会与 HMR 互相等待）。
-- 重试队列仅保存在进程内存中，不承诺原子更新或跨进程恢复。扩展路径不提供自动回滚。自身安装失败导致服务未恢复时，使用官方管理器重新安装。
+- 重试队列仅保存在进程内存中，不承诺原子更新或跨进程恢复。官方恢复也可能失败。自身安装失败导致服务未恢复时，使用官方管理器重新安装。
 - 保留模型工具的 DSH 完整访问权限/审批检查，以及网页 Remote 网关的 owner 访问控制。
 - 工作区批量归档保持独立组件及原行 ID；使用 `uiSession.whenAccess` 跟踪会话权限，执行前检查最新工作区归属、归档状态和运行状态，串行调用原生 `workspaces.archiveSession(id)`，不传 `stopActivity`。保留逐项结果，组件卸载后停止发送后续请求。
 
@@ -48,7 +48,7 @@ npm pack --dry-run
 ```
 
 - `npm run build` 使用 esbuild 打包客户端源码及 Remote 描述，同时生成归档组件的 [workspace-archive/client.js](workspace-archive/client.js)，并检查发布入口语法；两个客户端生成文件均随仓库发布。
-- `npm test` 运行 Node.js 测试；`npm run check` 依次构建和测试。完整测试需要清单中的 DSH peer 与开发依赖可解析。
+- `npm test` 运行 Node.js 测试；`npm run check` 依次检查 rc.2 公开接口类型契约、构建和测试。完整测试需要清单中的 DSH peer 与开发依赖可解析。
 - 测试使用假包管理器，不真实安装或卸载插件。GitHub 查询测试使用本地 Git 仓库，不依赖真实网络。
 - 修改实现后运行相关测试；发布前运行完整构建、测试和打包预览，确认新增运行时模块进入发布清单。
 - 发布清单包含 Host、Client、Remote 描述、bundle patch、语言包、图标及 README。浏览器入口预先构建，安装时不需要 `prepare` 或另行授权构建脚本。

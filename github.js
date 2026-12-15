@@ -82,8 +82,9 @@ export function createGithubResolver({ profile, timeoutMs = 20000, signal, runGi
       }
       const repository = parsed.repository.startsWith('git@')
         ? parsed.repository.replace('git@github.com:', 'ssh://git@github.com/') : parsed.repository;
-      // Keep the tracked ref so future checks do not lose the original branch.
-      return { manifest, spec: `git+${repository}${parsed.ref ? `#${parsed.ref}` : ''}` };
+      const commit = await inRepository(['rev-parse', 'FETCH_HEAD^{commit}']);
+      if (!/^[a-f0-9]{40}$/i.test(commit)) throw new Error('github-commit-invalid');
+      return { manifest, spec: `git+${repository}#${commit}` };
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

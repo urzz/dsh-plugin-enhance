@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { Context } from '@deepseek-ai/cordis';
 import { Loader } from '@deepseek-ai/cordis-plugin-loader';
+import * as nativeRegistry from '@deepseek-ai/dsh-tool-registry-native';
 import { ToolsService } from '@deepseek-ai/dsh-tools';
 import { parse } from 'yaml';
 
@@ -14,6 +15,8 @@ test('bundle keeps the updater and archive row IDs and registers only the update
   ctx.provide('pluginMarket', { listIndexes: async () => [] });
   ctx.provide('profileContext', { dir: '/unused-profile' });
   const tools = ctx.plugin(ToolsService);
+  const registry = ctx.plugin(nativeRegistry);
+  await registry.await();
   const loaderFiber = ctx.plugin(Loader, { baseUrl: new URL('../package.json', import.meta.url).href });
   await Promise.all([tools.await(), loaderFiber.await()]);
   try {
@@ -26,7 +29,7 @@ test('bundle keeps the updater and archive row IDs and registers only the update
       { id: 'dsh-plugin-enhance', name: 'dsh-plugin-enhance' },
       { id: 'dsh-plugin-enhance-workspace-archive', name: 'dsh-plugin-enhance-workspace-archive' },
     ]);
-    assert.deepEqual(ctx.tools.schemas().map(tool => tool.name), ['plugin_enhance']);
+    assert.deepEqual(ctx.tools.getAll().map(tool => tool.name), ['plugin_enhance']);
     assert.equal(ctx.get('sessionQuery'), undefined, 'the management bundle no longer mounts a query backend');
     const result = JSON.parse(await ctx.tools.get('plugin_enhance').execute({ action: 'check' }, {
       callId: 'bundle-call', signal: new AbortController().signal,
@@ -46,6 +49,7 @@ test('bundle keeps the updater and archive row IDs and registers only the update
     assert.equal(ctx.tools.get('plugin_enhance'), undefined);
   } finally {
     await loaderFiber.dispose();
+    await registry.dispose();
     await tools.dispose();
   }
 });
