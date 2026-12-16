@@ -41,23 +41,27 @@
 
 ## 开发与验证
 
+- 包管理器唯一版本由根 `package.json` 的 `packageManager: pnpm@12.29.0` 指定；使用该版本安装，提交 `pnpm-lock.yaml`，不生成 `package-lock.json`。项目 `pnpm-workspace.yaml` 显式设置 `minimumReleaseAge: 0`，并使用 `packageImportMethod: copy`，防止本地 bundled 子包与源码共享 inode，避免 npm 11.20.0 对归档硬链接提前退出。
+- CI 对 PR 和 main 推送运行，只授予 `contents: read`；先启用 Node 24，再通过 `pnpm/action-setup@v4` 从清单读取版本，最后启用 pnpm 缓存。运行时 Node 兼容范围仍以清单为准。
+
 ```sh
-npm install --ignore-scripts
-npm run check
-npm pack --dry-run
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm check
+pnpm pack:check
 ```
 
-- `npm run build` 使用 esbuild 打包客户端源码及 Remote 描述，同时生成归档组件的 [workspace-archive/client.js](workspace-archive/client.js)，并检查发布入口语法；两个客户端生成文件均随仓库发布。
-- `npm test` 运行 Node.js 测试；`npm run check` 依次检查 rc.2 公开接口类型契约、构建和测试。完整测试需要清单中的 DSH peer 与开发依赖可解析。
+- `pnpm build` 使用 esbuild 打包客户端源码及 Remote 描述，同时生成归档组件的 [workspace-archive/client.js](workspace-archive/client.js)，并检查发布入口语法；两个客户端生成文件均随仓库发布。
+- `pnpm test` 运行 Node.js 测试；`pnpm check` 依次检查 rc.2 公开接口类型契约、构建和测试。完整测试需要清单中的 DSH peer 与开发依赖可解析。
 - 测试使用假包管理器，不真实安装或卸载插件。GitHub 查询测试使用本地 Git 仓库，不依赖真实网络。
 - 修改实现后运行相关测试；发布前运行完整构建、测试和打包预览，确认新增运行时模块进入发布清单。
+- `pnpm pack:check` 使用真实 `npm pack`（不运行生命周期脚本），解包校验两个客户端、Host、资源、两个组件清单及 `node_modules` 中 bundled 归档组件与当前构建逐字节一致，避免链接或旧副本导致缺件。临时压缩包检查后删除；修改归档组件源码或构建产物后，使用 `pnpm install --force --frozen-lockfile --ignore-scripts` 刷新安装副本，再执行包检查。
 - 发布清单包含 Host、Client、Remote 描述、bundle patch、语言包、图标及 README。浏览器入口预先构建，安装时不需要 `prepare` 或另行授权构建脚本。
 
 ## 发布到 npm
 
-[发布 workflow](.github/workflows/publish.yml) 在推送 `v*` 标签时运行，使用 GitHub 托管的 Ubuntu runner、Node.js 24 和 npm 11。标签必须等于 `v` 加包版本；通过依赖安装、构建和测试后，使用 npm Trusted Publishing（OIDC）发布并附带 provenance。正式版使用 `latest`，含预发布标识的版本使用 `next`。
+[发布 workflow](.github/workflows/publish.yml) 在推送 `v*` 标签时运行，使用 GitHub 托管的 Ubuntu runner、Node.js 24、清单指定的 pnpm 和 npm 11。标签必须等于 `v` 加包版本；通过依赖安装、构建和测试后，使用 npm Trusted Publishing（OIDC）发布并附带 provenance。正式版使用 `latest`，含预发布标识的版本使用 `next`。
 
-发布需有用户明确授权。同步 [package.json](package.json) 与 [package-lock.json](package-lock.json) 的版本，创建匹配的标签，再普通推送分支和该标签。确认 GitHub Actions 的实际发布结果后再报告发布成功，不覆盖已发布的 npm 版本。
+发布需有用户明确授权。同步 [package.json](package.json) 的版本（pnpm 锁不记录根包版本；依赖变更时同步 [pnpm-lock.yaml](pnpm-lock.yaml)），创建匹配的标签，再普通推送分支和该标签。确认 GitHub Actions 的实际发布结果后再报告发布成功，不覆盖已发布的 npm 版本。
 
 在改动已提交、工作区干净时，可按原流程发布补丁版本：
 
@@ -68,7 +72,7 @@ git push origin main
 git push origin v0.1.6
 ```
 
-`npm version patch` 会同步版本文件、创建版本提交和标签。若将功能与版本合入一个提交，先执行 `npm version <版本> --no-git-tag-version`，提交后再创建匹配标签。
+`npm version patch` 会更新根包版本、创建版本提交和标签；不创建 npm 锁文件。若将功能与版本合入一个提交，先执行 `npm version <版本> --no-git-tag-version`，提交后再创建匹配标签。
 
 ### Trusted Publisher 配置
 
@@ -86,8 +90,8 @@ npm 包 Settings → Trusted Publisher 的配置：
 仅在为新包首次建立所有权、尚不能使用 Trusted Publishing 时，采用本地首次发布流程：
 
 ```sh
-npm ci --ignore-scripts
-npm run check
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm check
 npm login --registry=https://registry.npmjs.org
 npm publish --access public --registry=https://registry.npmjs.org
 ```

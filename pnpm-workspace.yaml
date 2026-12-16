@@ -1,0 +1,3 @@
+minimumReleaseAge: 0
+# file: 子包使用独立 inode，避免 npm pack/publish 生成归档硬链接。
+packageImportMethod: copy
