@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
+import { verifyPackage } from '../scripts/check-package.mjs';
 import { Context } from '@deepseek-ai/cordis';
 import { composeEntries, createRuntimeResolution, loadOverlayPatches, PluginPackages, readPluginMeta, resolvePluginResource } from '@deepseek-ai/dsh-app-boot';
 
@@ -23,6 +24,7 @@ test('packed archive component resolves native metadata, Host and matching Clien
   const bundle = join(profileDir, 'node_modules', bundleName);
   await mkdir(bundle, { recursive: true });
   execFileSync('tar', ['-xzf', join(temporary, packed.filename), '--strip-components=1', '-C', bundle], { timeout: 30000 });
+  await verifyPackage(bundle);
   const manifest = JSON.parse(await readFile(join(bundle, 'package.json'), 'utf8'));
   assert.deepEqual(manifest.bundledDependencies, [component]);
   assert.deepEqual(packed.files.filter(file => /session-query/.test(file.path)), [], 'the package contains no migrated query implementation or locale');

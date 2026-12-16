@@ -40,8 +40,9 @@
   "scripts": {
     "build": "esbuild client.source.js --bundle --preserve-symlinks --platform=browser --format=cjs --external:react --external:zod --external:@deepseek-ai/dsh-client-ui-primitives --banner:js=\"window.__ModuleLoader__.load({id:'dsh-plugin-enhance',factory(require){const module={exports:{}};\" --footer:js=\"return module.exports;}});\" --outfile=client.js && esbuild workspace-archive/client.source.js --bundle --preserve-symlinks --platform=browser --format=cjs --external:react --banner:js=\"window.__ModuleLoader__.load({id:'dsh-plugin-enhance-workspace-archive',factory(require){const module={exports:{}};\" --footer:js=\"return module.exports;}});\" --outfile=workspace-archive/client.js && node --check workspace-archive/index.js && node --check workspace-archive/client.js && node --check index.js && node --check engine.js && node --check github.js && node --check client.js && node --check typert.host.js && node --check typert.remote-client.js",
     "test": "node --test",
-    "check": "npm run typecheck && npm run build && npm test",
-    "typecheck": "tsc --noEmit --skipLibCheck --module NodeNext --moduleResolution NodeNext --target ES2023 --allowJs scripts/contracts.ts"
+    "check": "pnpm typecheck && pnpm build && pnpm test",
+    "typecheck": "tsc --noEmit --skipLibCheck --module NodeNext --moduleResolution NodeNext --target ES2023 --allowJs scripts/contracts.ts",
+    "pack:check": "node scripts/check-package.mjs"
   },
   "bundledDependencies": [
     "dsh-plugin-enhance-workspace-archive"
@@ -86,7 +87,8 @@
     "@deepseek-ai/dsh-client-ui-session": "0.3.0-rc.2",
     "@deepseek-ai/dsh-client-ui-plugin-manager": "0.3.0-rc.2",
     "@deepseek-ai/dsh-api-workspace-controller": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-api-session-controller": "0.3.0-rc.2"
+    "@deepseek-ai/dsh-api-session-controller": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-session": "0.3.0-rc.2"
   },
   "dsh": {
     "bundle": {
@@ -139,5 +141,6 @@
     "@deepseek-ai/dsh-typert-protocol": {
       "optional": true
     }
-  }
+  },
+  "packageManager": "pnpm@12.29.0"
 }
